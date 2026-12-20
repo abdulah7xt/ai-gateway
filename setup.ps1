@@ -63,10 +63,11 @@ try {
     Write-Host ""
     Write-Host "Setup complete."
     Write-Host "Next steps:"
-    Write-Host "  1. Edit .env with your GEMINI_API_KEY and LITELLM_MASTER_KEY (never commit .env)."
+    Write-Host "  1. Edit .env: set LITELLM_MASTER_KEY and (optional) a real GEMINI_API_KEY (never commit .env)."
+    Write-Host "     No Gemini key? Install Ollama and run: ollama pull qwen2.5:0.5b"
     Write-Host "  2. .\start.ps1          (starts the OpenAI-compatible gateway on http://127.0.0.1:4000/v1)"
-    Write-Host "  3. .\start-webui.ps1    (optional local chat UI on http://127.0.0.1:8080)"
-    Write-Host "  4. .\test.ps1 -Integration -SkipChat   (unit tests + live gateway check; drop -SkipChat to call Gemini)"
+    Write-Host "  3. .\start-webui.ps1    (local chat UI on http://127.0.0.1:8080)"
+    Write-Host "  4. .\test.ps1 -Integration   (unit tests + live gateway check; uses Gemini or local fallback)"
 }
 finally {
     Pop-Location

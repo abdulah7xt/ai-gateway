@@ -80,6 +80,8 @@
           option.textContent = "free-chat (primary)";
         } else if (id === "free-chat-backup") {
           option.textContent = "free-chat-backup (free fallback)";
+        } else if (id === "free-chat-local") {
+          option.textContent = "free-chat-local (local Ollama fallback)";
         } else {
           option.textContent = id;
         }

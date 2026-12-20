@@ -6,13 +6,16 @@ plus an optional local web chat UI.
 - **Gateway:** exposes the OpenAI-compatible API at `http://127.0.0.1:4000/v1`
   and protects it with a local master key.
 - **Primary model:** `free-chat` -> `gemini/gemini-3.5-flash-lite`.
-- **Free fallback:** `free-chat-backup` -> `gemini/gemini-3.1-flash-lite`.
-  If the primary deployment fails, LiteLLM retries with the backup alias.
+- **Free fallbacks:** `free-chat-backup` -> `gemini/gemini-3.1-flash-lite`, then
+  `free-chat-local` -> `ollama_chat/qwen2.5:0.5b` (local Ollama, no API key or
+  quota). If a Gemini model fails or `GEMINI_API_KEY` is not set, free-chat
+  requests fall back to the local model.
 - **Free-tier only by design:** every configured model must be on the
   free-tier allowlist checked by `scripts/validate_config.py`. The gateway never
   silently routes to a paid model, and this project does not enable billing.
 - **Web UI:** a local FastAPI chat page with streaming replies, model picker,
-  and health indicator. The gateway master key stays on the server.
+  and health indicator. The gateway master key stays on the server. Without a
+  real `GEMINI_API_KEY`, the UI defaults to the local Ollama model.
 
 > Free-tier eligibility, quotas, and availability are controlled by Google and
 > can change. The allowlist was checked against
@@ -53,7 +56,18 @@ plus an optional local web chat UI.
   already set in this workspace)
 - Python 3.12 with `venv` (the project `.venv` is already provisioned)
 - A Google Gemini API key from <https://aistudio.google.com/apikey> that can
-  use the Gemini API Free Tier
+  use the Gemini API Free Tier. This is optional if you use the local Ollama
+  fallback.
+- Optional: [Ollama](https://ollama.com/download) for the local no-key fallback
+  model. Install it and pull the model once:
+
+  ```powershell
+  ollama pull qwen2.5:0.5b
+  ```
+
+  The workspace already has Ollama running with `qwen2.5:0.5b` installed. If you
+  skip this step and also do not set a Gemini key, chat requests will fail
+  because there is no working free model.
 
 ## Setup
 
@@ -74,13 +88,17 @@ notepad .env
 
 Fill in:
 
-- `GEMINI_API_KEY` - your Gemini API key (used upstream by LiteLLM).
 - `LITELLM_MASTER_KEY` - any long random secret you invent; clients send it as
   `Authorization: Bearer <LITELLM_MASTER_KEY>`. For example:
 
   ```powershell
   .venv\Scripts\python.exe -c "import secrets; print('sk-' + secrets.token_urlsafe(24))"
   ```
+
+- `GEMINI_API_KEY` - your Gemini API key (used upstream by LiteLLM). You can
+  leave the template placeholder to run in local fallback mode: the gateway
+  will still start, and `free-chat` requests fall back to `free-chat-local`
+  (Ollama). Set a real key to actually call Gemini.
 
 Do not reuse your Gemini key as the gateway master key. Never commit `.env`;
 it is listed in `.gitignore`.
@@ -104,9 +122,13 @@ Start the gateway in one terminal:
 ```
 
 `start.ps1` loads `.env` (variables already set in your shell take precedence),
-requires `GEMINI_API_KEY` and `LITELLM_MASTER_KEY`, refuses to start if the port
-is already in use, validates `config.yaml`, and then runs the proxy in the
-foreground. Press `Ctrl+C` to stop.
+requires `LITELLM_MASTER_KEY`, refuses to start if the port is already in use,
+validates `config.yaml`, and then runs the proxy in the foreground.
+
+If `GEMINI_API_KEY` is missing or still the template placeholder, `start.ps1`
+prints a warning and starts in local fallback mode: Gemini aliases fail over to
+`free-chat-local` (Ollama). Config validation allows this only when every Gemini
+alias has a direct fallback to a configured local model. Press `Ctrl+C` to stop.
 
 Options: `.\start.ps1 -Port 4100 -BindHost 127.0.0.1 -SkipValidation`
 (prefer keeping validation enabled; `-SkipValidation` exists only for
@@ -119,10 +141,12 @@ In a second terminal, start the optional web UI:
 ```
 
 Then open <http://127.0.0.1:8080>. The UI streams replies, lets you pick
-`free-chat` (primary) or `free-chat-backup` (free fallback), shows gateway
-reachability, and never receives `LITELLM_MASTER_KEY` in the browser. The key is
-read from `.env`/your environment by the local UI server and attached to
-gateway requests server-side.
+`free-chat` (primary), `free-chat-backup` (Gemini free fallback), or
+`free-chat-local` (local Ollama), shows gateway reachability, and never sends
+`LITELLM_MASTER_KEY` to the browser. The key is read from `.env`/your
+environment by the local UI server and attached to gateway requests
+server-side. The default selection is `free-chat-local` when no real
+`GEMINI_API_KEY` is configured, otherwise `free-chat`.
 
 Web UI options: `.\start-webui.ps1 -Port 8090 -GatewayUrl http://127.0.0.1:4100`.
 The UI has no login of its own, so `start-webui.ps1` refuses a non-loopback
@@ -139,9 +163,9 @@ Offline checks (no credentials, no API calls, no quota use):
 
 This runs:
 
-1. `unittest` suite in `tests/` (36 tests) covering config validation and the
-   free-tier allowlist, fallback validation, web UI proxying/streaming/errors
-   against a fake upstream, and the secret scanner.
+1. `unittest` suite in `tests/` (43 tests) covering config validation and the
+   free-tier allowlist, fallback validation, local-only mode, web UI
+   proxying/streaming/errors against a fake upstream, and the secret scanner.
 2. `scripts/check_secrets.py` over all project files git would see, plus a
    check that `.env` is ignored/untracked.
 3. `scripts/test_fallback.py`, which starts LiteLLM against a local mock
@@ -155,8 +179,8 @@ Live gateway integration test (starts the real gateway on port 4100 with your
 # Check health, auth enforcement, and /v1/models without calling Gemini:
 .\test.ps1 -Integration -SkipChat
 
-# Also make one real Gemini chat completion through free-chat
-# (uses your free-tier quota):
+# Also make one chat completion through free-chat.
+# Uses Gemini if GEMINI_API_KEY is real, otherwise falls back to local Ollama:
 .\test.ps1 -Integration
 
 # Different temporary port:
@@ -176,8 +200,10 @@ You can also run the pieces directly against a gateway you started yourself:
 .venv\Scripts\python.exe .\scripts\validate_config.py
 ```
 
-The real chat test needs a valid `GEMINI_API_KEY` with free-tier access. The
-gateway logs surface upstream failures such as invalid keys or exhausted quota.
+The real chat test uses `free-chat`: with a valid `GEMINI_API_KEY` it calls a
+Gemini free-tier model (using free-tier quota); without one it exercises the
+fallback to local Ollama `free-chat-local`. The gateway logs surface upstream
+failures such as invalid keys or exhausted quota.
 
 ## Call the gateway
 
@@ -185,8 +211,8 @@ OpenAI-compatible clients use:
 
 - **Base URL:** `http://127.0.0.1:4000/v1`
 - **API key:** the value of `LITELLM_MASTER_KEY`
-- **Model:** `free-chat` (automatic free fallback to `free-chat-backup`), or
-  `free-chat-backup` directly
+- **Model:** `free-chat` (automatic free fallback to `free-chat-backup`, then
+  `free-chat-local`), `free-chat-backup`, or `free-chat-local` directly
 
 PowerShell:
 
@@ -235,6 +261,8 @@ Web UI server endpoints (useful for debugging):
 - `free-chat` maps to `gemini/gemini-3.5-flash-lite`; `free-chat-backup` maps
   to `gemini/gemini-3.1-flash-lite`. Both read `GEMINI_API_KEY` from the
   environment via `os.environ/GEMINI_API_KEY`.
+- `free-chat-local` maps to `ollama_chat/qwen2.5:0.5b` at
+  `http://127.0.0.1:11434` and needs no API key or quota.
 - Fallback is declared under `router_settings.fallbacks`:
 
   ```yaml
@@ -244,12 +272,21 @@ Web UI server endpoints (useful for debugging):
     fallbacks:
       - free-chat:
           - free-chat-backup
+          - free-chat-local
+      - free-chat-backup:
+          - free-chat-local
   ```
 
   LiteLLM's proxy ignores `litellm_settings.fallbacks`/`model_fallbacks`, so the
   validator rejects those keys and requires fallback targets to be configured
   model aliases. Since every configured model must pass the free-tier allowlist,
-  fallback targets are free-tier too.
+  fallback targets are free-tier/local too. Each Gemini alias lists a local
+  target directly because LiteLLM fallback lookup is not recursive.
+- **Missing Gemini key:** `scripts/validate_config.py` normally rejects missing
+  or placeholder environment values. It makes one exception for
+  `GEMINI_API_KEY` when every configured Gemini alias has a direct fallback to a
+  configured local Ollama model. Without that protection, local-only mode is
+  rejected.
 - **Free-tier allowlist:** `scripts/validate_config.py` only accepts Gemini
   models in `FREE_TIER_GEMINI_MODELS` (currently
   `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash-lite`,
@@ -286,11 +323,13 @@ Web UI server endpoints (useful for debugging):
 | `Packaged UI ... is invalid or incomplete` at startup | Harmless warning: the optional LiteLLM Admin UI assets are not bundled; the API and this project's web UI work normally. |
 | `401` from a client | Missing/wrong `Authorization: Bearer <LITELLM_MASTER_KEY>` header. |
 | `/v1/chat/completions` fails with `API_KEY_INVALID`, `401`, or `403` | Check `GEMINI_API_KEY` in `.env` and that the key can access `gemini-3.5-flash-lite`. |
-| `429` / quota errors on both aliases | Both free-tier models are rate-limited or out of quota. Wait for the free-tier quota to reset. By design the gateway will not fall back to a paid model; do not enable billing unless you intend to pay. |
+| `429` / quota errors on both Gemini aliases | Both free-tier models are rate-limited or out of quota. Requests fall back to local Ollama `free-chat-local` if available. By design the gateway will not fall back to a paid model; do not enable billing unless you intend to pay. |
+| Web UI/chat works but answers slowly or logs Gemini auth errors | `GEMINI_API_KEY` is still a placeholder, so each `free-chat` request tries Gemini first and then falls back. Either set a real key in `.env`, restart, and reload, or choose `free-chat-local` in the model picker (it is the default without a real key). |
+| `free-chat-local` fails / Ollama connection refused | Start Ollama and install the model: `ollama pull qwen2.5:0.5b`. Check `http://127.0.0.1:11434/api/tags`. |
 | `[FAIL] ... not on the free-tier allowlist` | `config.yaml` uses a model not verified as free-tier. Restore a listed model or verify pricing and update `FREE_TIER_GEMINI_MODELS`. |
 | `litellm_settings.fallbacks is ignored by the proxy` | Move fallback configuration to `router_settings.fallbacks`. |
 | `model 'free-chat' is not listed` | Run `.venv\Scripts\python.exe .\scripts\validate_config.py`; make sure `config.yaml` has no BOM and you restarted the gateway after editing. |
-| `Missing required environment variable(s)` | Copy `.env.example` to `.env` and fill in values (or set the variables in your shell). |
+| `Missing required environment variable(s): LITELLM_MASTER_KEY` | Copy `.env.example` to `.env` and fill in `LITELLM_MASTER_KEY` (or set it in your shell). `GEMINI_API_KEY` may stay as a placeholder if you use the local Ollama fallback. |
 | Web UI says `Gateway unreachable` | Start the gateway with `.\start.ps1`; check <http://127.0.0.1:4000/health/liveliness>. Use `-GatewayUrl` if the gateway runs elsewhere. |
 | Web UI reports `LITELLM_MASTER_KEY is not configured` | Fill `LITELLM_MASTER_KEY` in `.env` and restart `.\start-webui.ps1`. |
 | `UnicodeEncodeError: 'charmap' codec ...` when launching LiteLLM manually | Set `$env:PYTHONUTF8 = "1"` and `$env:PYTHONIOENCODING = "utf-8"` first, or use `.\start.ps1`. |

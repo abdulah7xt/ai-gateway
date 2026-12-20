@@ -79,7 +79,7 @@ def main() -> int:
     parser.add_argument(
         "--skip-chat",
         action="store_true",
-        help="Skip the live chat completion check (no upstream API call)",
+        help="Skip the live chat completion check (tests gateway/auth/models only)",
     )
     args = parser.parse_args()
 
@@ -215,8 +215,9 @@ def main() -> int:
                     )
                 ):
                     detail += (
-                        "\nCheck GEMINI_API_KEY in .env and that the key can access "
-                        "gemini-3.5-flash-lite."
+                        "\nCheck GEMINI_API_KEY in .env, that the key can access "
+                        "gemini-3.5-flash-lite, and that the local Ollama fallback "
+                        "(free-chat-local) is running if no Gemini key is configured."
                     )
                 failed(f"POST /v1/chat/completions returned HTTP {status}", detail)
             else:

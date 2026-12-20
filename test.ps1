@@ -142,8 +142,8 @@ try {
     Write-Host ""
     Write-Host "All requested tests passed." -ForegroundColor Green
     if (-not $Integration) {
-        Write-Host "Tip: run '.\test.ps1 -Integration -SkipChat' to test a live gateway without calling Gemini,"
-        Write-Host "     or '.\test.ps1 -Integration' to include a real Gemini chat completion."
+        Write-Host "Tip: run '.\test.ps1 -Integration -SkipChat' to test a live gateway without chat,"
+        Write-Host "     or '.\test.ps1 -Integration' to include a chat completion (Gemini, or local fallback)."
     }
     exit 0
 }

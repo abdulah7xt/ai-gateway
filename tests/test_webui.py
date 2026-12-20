@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from typing import Any, Callable
+from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -176,6 +178,50 @@ class WebUiTests(unittest.TestCase):
         )
         self.assertEqual(len(upstream.requests), 1)
         self.assertEqual(upstream.requests[0]["method"], "GET")
+
+    def test_models_defaults_to_local_without_gemini_key(self) -> None:
+        def handler(request: httpx.Request, body: bytes) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "free-chat"},
+                        {"id": "free-chat-backup"},
+                        {"id": "free-chat-local"},
+                    ]
+                },
+            )
+
+        with patch.dict(
+            os.environ, {"GEMINI_API_KEY": "replace-with-your-gemini-api-key"}
+        ):
+            client, _ = make_client(handler)
+            self.assertEqual(
+                client.get("/api/models").json(),
+                {
+                    "models": ["free-chat", "free-chat-backup", "free-chat-local"],
+                    "default": "free-chat-local",
+                },
+            )
+
+    def test_models_defaults_to_primary_with_gemini_key(self) -> None:
+        def handler(request: httpx.Request, body: bytes) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "free-chat"},
+                        {"id": "free-chat-backup"},
+                        {"id": "free-chat-local"},
+                    ]
+                },
+            )
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "real-test-key"}):
+            client, _ = make_client(handler)
+            self.assertEqual(
+                client.get("/api/models").json()["default"], "free-chat"
+            )
 
     def test_models_default_without_primary(self) -> None:
         client, _ = make_client(

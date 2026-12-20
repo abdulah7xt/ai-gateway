@@ -43,6 +43,27 @@ def normalize_gateway_url(url: str) -> str:
     return normalized
 
 
+PLACEHOLDER_MARKERS = ("replace-with", "change-me", "your-gemini")
+
+
+def gemini_key_configured() -> bool:
+    value = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not value:
+        return False
+    lowered = value.lower()
+    return not any(marker in lowered for marker in PLACEHOLDER_MARKERS)
+
+
+def pick_default_model(models: list[str]) -> str | None:
+    # Without a real Gemini key, prefer the local Ollama model so the first
+    # prompt answers immediately instead of waiting for a failed Gemini call.
+    if not gemini_key_configured() and "free-chat-local" in models:
+        return "free-chat-local"
+    if "free-chat" in models:
+        return "free-chat"
+    return models[0] if models else None
+
+
 def extract_error(raw: bytes | bytearray | str) -> str:
     text = (
         raw.decode("utf-8", errors="replace")
@@ -188,7 +209,7 @@ def create_app(
             for item in (items or [])
             if isinstance(item, dict) and isinstance(item.get("id"), str)
         ]
-        default = "free-chat" if "free-chat" in ids else (ids[0] if ids else None)
+        default = pick_default_model(ids)
         return JSONResponse({"models": ids, "default": default})
 
     @app.post("/api/chat")

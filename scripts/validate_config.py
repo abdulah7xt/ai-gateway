@@ -86,6 +86,7 @@ def check_config(
         ], models_summary, env_refs
 
     seen_names: set[str] = set()
+    model_providers: dict[str, str] = {}
 
     for index, entry in enumerate(model_list):
         if not isinstance(entry, dict):
@@ -116,6 +117,7 @@ def check_config(
             )
             continue
 
+        model_providers[name] = provider
         free_ok = is_free_model(model, provider)
         if not free_ok:
             errors.append(
@@ -147,6 +149,7 @@ def check_config(
         if isinstance(router_settings, dict)
         else None
     )
+    fallback_map: dict[str, list[str]] = {}
     if fallbacks is not None:
         if not isinstance(fallbacks, list):
             errors.append(
@@ -160,7 +163,8 @@ def check_config(
                     )
                     continue
                 for source, targets in entry.items():
-                    if not isinstance(source, str) or source not in seen_names:
+                    valid_source = isinstance(source, str) and source in seen_names
+                    if not valid_source:
                         errors.append(
                             f"router_settings.fallbacks[{index}] source '{source}' "
                             "is not a configured model_name."
@@ -187,6 +191,8 @@ def check_config(
                                 f"router_settings.fallbacks[{index}] target '{target}' "
                                 "must differ from its source."
                             )
+                        elif valid_source:
+                            fallback_map.setdefault(source, []).append(target)
 
     general = config.get("general_settings")
     if not isinstance(general, dict) or not general.get("master_key"):
@@ -211,14 +217,45 @@ def check_config(
 
     walk(config)
 
+    # The local Ollama fallback needs no API key or quota. When GEMINI_API_KEY
+    # is missing or still the template placeholder, allow startup only if
+    # every Gemini alias has a direct fallback to a configured local model, so
+    # requests cannot fail into an unconfigured/paid route.
+    local_aliases = {
+        name
+        for name, provider in model_providers.items()
+        if provider in FREE_TIER_PROVIDERS
+    }
+    gemini_aliases = {
+        name for name, provider in model_providers.items() if provider == "gemini"
+    }
+
+    def gemini_has_local_fallback() -> bool:
+        if not local_aliases or not gemini_aliases:
+            return False
+        return all(
+            any(target in local_aliases for target in fallback_map.get(alias, []))
+            for alias in gemini_aliases
+        )
+
     env_source: Mapping[str, str] = os.environ if env is None else env
     for var in sorted(env_refs):
         value = env_source.get(var, "")
-        if not isinstance(value, str) or not value.strip():
+        missing = not isinstance(value, str) or not value.strip()
+        placeholder = isinstance(value, str) and any(
+            marker in value.lower() for marker in PLACEHOLDER_MARKERS
+        )
+        if (
+            var == "GEMINI_API_KEY"
+            and (missing or placeholder)
+            and gemini_has_local_fallback()
+        ):
+            continue
+        if missing:
             errors.append(
                 f"Environment variable {var} is referenced by the config but is not set."
             )
-        elif any(marker in value.lower() for marker in PLACEHOLDER_MARKERS):
+        elif placeholder:
             errors.append(
                 f"Environment variable {var} still contains a placeholder value from "
                 ".env.example; set a real value."
@@ -243,6 +280,15 @@ def main() -> int:
     for line in models_summary:
         print(f"  model: {line}")
     print(f"  env references checked: {', '.join(sorted(env_refs)) or 'none'}")
+    gemini_value = os.environ.get("GEMINI_API_KEY", "").strip()
+    if "GEMINI_API_KEY" in env_refs and (
+        not gemini_value
+        or any(marker in gemini_value.lower() for marker in PLACEHOLDER_MARKERS)
+    ):
+        print(
+            "  note: GEMINI_API_KEY is not configured; Gemini aliases can only be "
+            "used through their local Ollama fallback."
+        )
     print(f"Config OK ({len(models_summary)} model(s)).")
     return 0
 

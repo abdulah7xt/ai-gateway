@@ -55,6 +55,26 @@ def base_config() -> dict:
     }
 
 
+def local_fallback_config() -> dict:
+    """Base config plus local Ollama fallback for every Gemini alias."""
+    config = base_config()
+    config["model_list"].append(
+        {
+            "model_name": "free-chat-local",
+            "litellm_params": {
+                "model": "ollama_chat/qwen2.5:0.5b",
+                "api_base": "http://127.0.0.1:11434",
+            },
+            "model_info": {"mode": "chat"},
+        }
+    )
+    config["router_settings"]["fallbacks"] = [
+        {"free-chat": ["free-chat-backup", "free-chat-local"]},
+        {"free-chat-backup": ["free-chat-local"]},
+    ]
+    return config
+
+
 class ConfigValidationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -87,15 +107,34 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertIn("free-chat -> gemini/gemini-3.5-flash-lite", joined)
         self.assertIn("free-tier: yes", joined)
         self.assertIn("free-chat-backup -> gemini/gemini-3.1-flash-lite", joined)
+        self.assertIn("free-chat-local -> ollama_chat/qwen2.5:0.5b", joined)
         self.assertNotIn("free-tier: NO", joined)
 
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
         self.assertEqual(
             config["router_settings"]["fallbacks"],
-            [{"free-chat": ["free-chat-backup"]}],
+            [
+                {"free-chat": ["free-chat-backup", "free-chat-local"]},
+                {"free-chat-backup": ["free-chat-local"]},
+            ],
         )
         self.assertEqual(config["litellm_settings"]["drop_params"], True)
         self.assertNotIn("fallbacks", config["litellm_settings"])
+
+    def test_project_config_allows_local_only_mode(self) -> None:
+        path = ROOT / "config.yaml"
+        errors, _, _ = validate_config.check_config(
+            path,
+            env={
+                "GEMINI_API_KEY": "replace-with-your-gemini-api-key",
+                "LITELLM_MASTER_KEY": "test-master-key",
+            },
+        )
+        self.assertEqual(errors, [])
+        errors, _, _ = validate_config.check_config(
+            path, env={"LITELLM_MASTER_KEY": "test-master-key"}
+        )
+        self.assertEqual(errors, [])
 
     def test_valid_base_config_passes(self) -> None:
         errors, summaries, _ = validate_config.check_config(
@@ -187,6 +226,49 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertEqual(len(errors), 2)
         for err in errors:
             self.assertIn("placeholder", err)
+
+    def test_missing_gemini_key_allowed_with_local_fallback(self) -> None:
+        errors, summaries, env_refs = validate_config.check_config(
+            self.write_config(local_fallback_config()),
+            env={"LITELLM_MASTER_KEY": "test-master-key"},
+        )
+        self.assertEqual(errors, [])
+        self.assertIn("GEMINI_API_KEY", env_refs)
+        self.assertTrue(
+            any("free-chat-local -> ollama_chat/qwen2.5:0.5b" in line for line in summaries)
+        )
+
+    def test_placeholder_gemini_key_allowed_with_local_fallback(self) -> None:
+        errors, _, _ = validate_config.check_config(
+            self.write_config(local_fallback_config()),
+            env={
+                "GEMINI_API_KEY": "replace-with-your-gemini-api-key",
+                "LITELLM_MASTER_KEY": "test-master-key",
+            },
+        )
+        self.assertEqual(errors, [])
+
+    def test_missing_gemini_key_rejected_without_local_fallback(self) -> None:
+        config = base_config()
+        errors, _, _ = validate_config.check_config(
+            self.write_config(config), env={"LITELLM_MASTER_KEY": "test-master-key"}
+        )
+        self.assertTrue(
+            any("GEMINI_API_KEY" in err and "not set" in err for err in errors), errors
+        )
+
+    def test_missing_gemini_key_rejected_when_alias_lacks_local_fallback(self) -> None:
+        config = local_fallback_config()
+        # free-chat-backup is a Gemini alias with no direct local fallback.
+        config["router_settings"]["fallbacks"] = [
+            {"free-chat": ["free-chat-backup", "free-chat-local"]}
+        ]
+        errors, _, _ = validate_config.check_config(
+            self.write_config(config), env={"LITELLM_MASTER_KEY": "test-master-key"}
+        )
+        self.assertTrue(
+            any("GEMINI_API_KEY" in err and "not set" in err for err in errors), errors
+        )
 
     def test_fallbacks_in_litellm_settings_are_rejected(self) -> None:
         for key in ("fallbacks", "model_fallbacks"):

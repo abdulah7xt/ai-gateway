@@ -16,6 +16,15 @@ model_list:
     model_info:
       mode: chat
 
+  # Local free fallback (Ollama). No API key or quota required.
+  # Install the model once with: ollama pull qwen2.5:0.5b
+  - model_name: free-chat-local
+    litellm_params:
+      model: ollama_chat/qwen2.5:0.5b
+      api_base: http://127.0.0.1:11434
+    model_info:
+      mode: chat
+
 litellm_settings:
   # Tolerate client parameters that Gemini does not support.
   drop_params: true
@@ -26,6 +35,9 @@ router_settings:
   fallbacks:
     - free-chat:
         - free-chat-backup
+        - free-chat-local
+    - free-chat-backup:
+        - free-chat-local
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
