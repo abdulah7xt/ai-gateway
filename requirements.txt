@@ -1,0 +1,11 @@
+# LiteLLM proxy with the OpenAI-compatible server CLI.
+litellm[proxy]==1.114.2
+
+# Local web chat UI and its async HTTP client.
+fastapi==0.168.3
+uvicorn==0.58.0
+httpx==0.29.0
+
+# Config validation and .env loading used by the project scripts.
+PyYAML==6.0.5
+python-dotenv==1.2.4

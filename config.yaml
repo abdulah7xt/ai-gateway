@@ -1,0 +1,33 @@
+model_list:
+  # Primary free-tier model (Gemini API Free Tier: Free of charge).
+  - model_name: free-chat
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mode: chat
+
+  # Free-tier fallback, used only when the primary deployment fails.
+  # Both models are free-tier, so fallback never silently routes to a paid model.
+  - model_name: free-chat-backup
+    litellm_params:
+      model: gemini/gemini-3.1-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      mode: chat
+
+litellm_settings:
+  # Tolerate client parameters that Gemini does not support.
+  drop_params: true
+
+router_settings:
+  num_retries: 2
+  timeout: 120
+  fallbacks:
+    - free-chat:
+        - free-chat-backup
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Clients connect directly to this local gateway (no reverse proxy in front).
+  trusted_proxy_ranges: []

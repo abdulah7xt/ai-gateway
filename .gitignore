@@ -1,0 +1,21 @@
+# Virtual environments
+.venv/
+venv/
+
+# Local project backups
+backups/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Local backups and logs (not loaded by the proxy)
+*.bak
+*.model-backup
+*.log
+logs/

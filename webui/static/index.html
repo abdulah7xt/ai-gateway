@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">AI</div>
+        <div>
+          <h1>AI Gateway</h1>
+          <p class="tagline">Local chat &middot; free-tier Gemini with free-tier fallback</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="status" class="status status-checking" role="status" title="Gateway reachability">
+          <span class="status-dot"></span>
+          <span id="status-text">Checking gateway...</span>
+        </span>
+        <label class="model-picker">
+          <span>Model</span>
+          <select id="model" aria-label="Model" disabled></select>
+        </label>
+        <button id="clear" type="button" class="btn btn-ghost" title="Clear conversation">Clear</button>
+      </div>
+    </header>
+
+    <main id="chat" class="chat" aria-live="polite">
+      <section id="empty" class="empty">
+        <div class="empty-icon" aria-hidden="true">AI</div>
+        <h2>How can I help?</h2>
+        <p>Messages go through your local LiteLLM gateway. If the primary free model fails, the gateway can retry with a second free-tier model.</p>
+        <div class="suggestions">
+          <button type="button" class="suggestion" data-prompt="Say hello and explain what you can help with.">Say hello</button>
+          <button type="button" class="suggestion" data-prompt="Write a short haiku about local AI gateways.">Write a haiku</button>
+          <button type="button" class="suggestion" data-prompt="Explain what a LiteLLM proxy does in three bullet points.">Explain LiteLLM</button>
+        </div>
+      </section>
+      <div id="messages" class="messages"></div>
+    </main>
+
+    <footer class="composer-wrap">
+      <form id="composer" class="composer">
+        <label class="sr-only" for="prompt">Message</label>
+        <textarea id="prompt" rows="1" placeholder="Send a message..." autocomplete="off"></textarea>
+        <button id="send" type="submit" class="btn btn-primary" aria-label="Send message">
+          <span id="send-label">Send</span>
+        </button>
+      </form>
+      <p class="hint">Enter to send, Shift+Enter for a new line. The gateway key stays on the server.</p>
+    </footer>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
